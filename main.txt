@@ -61,3 +61,288 @@ resource "docker_container" "webserver" {
   }
 }
 
+
+==================================================
+EXPERIMENT 10: AUTOMATED DOCKER IMAGE LIFECYCLE
+WITHIN JENKINS PIPELINES
+==================================================
+
+
+---------------- DOCKER COMMANDS ----------------
+
+# Start Local Docker Registry
+
+docker run -d -p 5000:5000 --restart=always --name local-registry registry:2
+
+# Verify Registry
+http://localhost:5000/v2/_catalog
+
+
+---------------- FILE 1: app.py ----------------
+
+from flask import Flask
+import os
+
+app = Flask(__name__)
+
+@app.route("/")
+def home():
+    version = os.getenv("APP_VERSION", "v1.0")
+    return f"<h1>Hello Students! Running Container Build: {version}</h1>"
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000)
+
+
+---------------- FILE 2: Dockerfile ----------------
+
+FROM python:3.11-slim
+WORKDIR /app
+RUN pip install --no-cache-dir flask
+COPY app.py .
+EXPOSE 5000
+CMD ["python", "app.py"]
+
+
+---------------- FILE 3: Jenkinsfile ----------------
+
+pipeline {
+    agent any
+
+    environment {
+        REGISTRY = "localhost:5000"
+        IMAGE_NAME = "student-demo-app"
+    }
+
+    stages {
+        stage('1. Checkout Code') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('2. Application Build & Test') {
+            steps {
+                echo "Verifying Python syntax..."
+                bat 'python -m py_compile app.py'
+            }
+        }
+
+        stage('3. Build & Tag Docker Image') {
+            steps {
+                echo "Building image tagged with Build #${env.BUILD_NUMBER} and latest..."
+                bat "docker build -t ${REGISTRY}/${IMAGE_NAME}:${BUILD_NUMBER} -t ${REGISTRY}/${IMAGE_NAME}:latest ."
+            }
+        }
+
+        stage('4. Push Image to Registry') {
+            steps {
+                echo "Pushing versioned and latest tags to local registry..."
+                bat "docker push ${REGISTRY}/${IMAGE_NAME}:${BUILD_NUMBER}"
+                bat "docker push ${REGISTRY}/${IMAGE_NAME}:latest"
+            }
+        }
+    }
+
+    post {
+        success {
+            echo "Pipeline succeeded! Image ${REGISTRY}/${IMAGE_NAME}:${BUILD_NUMBER} is available locally and in the registry."
+        }
+    }
+}
+
+
+---------------- JENKINS CONFIGURATION ----------------
+
+1. Open http://localhost:8080
+
+2. Click New Item.
+
+3. Enter name: Jenkins-Docker-CI
+
+4. Select Pipeline and click OK.
+
+5. Scroll to Pipeline section.
+
+6. Definition: Pipeline script from SCM
+
+7. SCM: Git
+
+8. Repository URL: Your GitHub repository URL
+
+9. Branch Specifier: */main (or */master)
+
+10. Script Path: Jenkinsfile
+
+11. Click Save.
+
+12. Click Build Now.
+
+
+---------------- VERIFICATION COMMANDS ----------------
+
+# Check Docker version
+docker --version
+
+# Check Python version
+python --version
+
+# Check Git version
+git --version
+
+# Verify Python syntax
+python -m py_compile app.py
+
+# Check Docker images
+docker images
+
+# Check Registry
+http://localhost:5000/v2/student-demo-app/tags/list
+
+# Run container
+docker run -d -p 8081:5000 localhost:5000/student-demo-app:1
+
+# Open application
+http://localhost:8081
+
+
+---------------- EXPECTED OUTPUT ----------------
+
+Hello Students! Running Container Build: v1.0
+
+
+---------------- EXECUTION ORDER ----------------
+
+1. Start Docker Registry.
+2. Create app.py.
+3. Create Dockerfile.
+4. Create Jenkinsfile.
+5. Push files to GitHub.
+6. Open Jenkins.
+7. Create Pipeline Job.
+8. Configure Git repository.
+9. Click Build Now.
+10. Verify all four stages are green.
+11. Check Registry tags.
+12. Check Docker images.
+13. Run container on port 8081.
+14. Open localhost:8081.
+
+
+
+========================================
+PART 1: DOCKER COMMANDS
+========================================
+
+1. Pull Docker image
+
+docker pull anilkumarbh/abh-json:1.0
+
+2. Check downloaded image
+
+docker images
+
+3. Remove old container (if exists)
+
+docker rm -f devops-api
+
+4. Run API container on port 4000
+
+docker run -d --name devops-api -p 4000:3000 anilkumarbh/abh-json:1.0
+
+5. Check running container
+
+docker ps
+
+6. Verify API in browser
+
+http://localhost:4000/posts
+
+
+========================================
+PART 2: POSTMAN REQUESTS
+========================================
+
+1. POST - CREATE A POST
+
+URL: http://localhost:4000/posts
+
+BODY:
+{
+    "title": "DevOps Lab Exam",
+    "body": "Testing POST via Docker",
+    "userId": 1
+}
+
+TEST:
+pm.test("Status 201", () => pm.response.to.have.status(201));
+pm.test("Check Title", () =>
+pm.expect(pm.response.json().title).to.eql("DevOps Lab Exam"));
+
+
+----------------------------------------
+
+2. GET - ALL POSTS
+
+URL: http://localhost:4000/posts
+
+TEST:
+pm.test("Status 200", () => pm.response.to.have.status(200));
+
+
+----------------------------------------
+
+3. GET - ONE POST BY ID
+
+URL: http://localhost:4000/posts/2
+
+TEST:
+pm.test("Status 200", () => pm.response.to.have.status(200));
+pm.test("Check Title", () =>
+pm.expect(pm.response.json().title).to.eql("DevOps Lab Exam"));
+
+
+----------------------------------------
+
+4. PUT - UPDATE THE POST
+
+URL: http://localhost:4000/posts/2
+
+BODY:
+{
+    "title": "Updated Local Post",
+    "body": "Updated via PUT",
+    "userId": 1
+}
+
+TEST:
+pm.test("Status 200", () => pm.response.to.have.status(200));
+pm.test("Check Update", () =>
+pm.expect(pm.response.json().title).to.eql("Updated Local Post"));
+
+
+----------------------------------------
+
+5. DELETE - REMOVE THE POST
+
+URL: http://localhost:4000/posts/2
+
+TEST:
+pm.test("Status 200", () => pm.response.to.have.status(200));
+
+
+----------------------------------------
+
+6. GET - AFTER DELETE (NEGATIVE TEST)
+
+URL: http://localhost:4000/posts/2
+
+TEST:
+pm.test("Status 404", () => pm.response.to.have.status(404));
+
+
+========================================
+PART 3: CLEANUP
+========================================
+
+docker rm -f devops-api
